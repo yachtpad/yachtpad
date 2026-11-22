@@ -54,7 +54,7 @@ export const PLANS: { id: PlanId; title: string; price: string; say: string }[] 
   {
     id: "personal",
     title: "Free",
-    price: "Free",
+    price: "$0",
     say: "One boat, zero dollars. Everything a solo owner needs to track maintenance, documents, and sea trials.",
   },
   {
