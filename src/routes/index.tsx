@@ -9,7 +9,7 @@ import { UserButton } from "@/lib/auth/gates";
 import { useCurrentUserState } from "@/lib/auth/use-current-user";
 import { parseBoatFile } from "@/lib/export";
 import { BOAT_CAP, PLANS, PRICES, accountBill, canAddBoat, freeHint, intervalWord, planTitle, type BillingInterval, type PlanId } from "@/lib/plans";
-import { getBill, startCheckout } from "@/lib/pay-api";
+import { changePlan, getBill, openBillingPortal, startCheckout, type ChangeResult, type SubscriptionView } from "@/lib/pay-api";
 import { answerInvite, inviteProfessional, setPlan, unlinkDesk } from "@/lib/plans-api";
 import { chapterLabel, stepsFor } from "@/lib/steps";
 import { newBoat, refreshDesk, useBoatsReady, useBroker } from "@/lib/store";
@@ -114,7 +114,12 @@ function HomeList() {
   const [changing, setChanging] = useState(false);
   const [paying, setPaying] = useState(false);
   const [interval, setBillingInterval] = useState<BillingInterval>("monthly");
-  const [serverBill, setServerBill] = useState<{ amount: number; detail: string } | null>(null);
+  const [serverBill, setServerBill] = useState<{ amount: number; detail: string; subscription: SubscriptionView | null } | null>(null);
+  const [notice, setNotice] = useState("");
+  const [billVersion, setBillVersion] = useState(0);
+  // One billing action at a time, even on a fast double-click (state updates land a render late).
+  const billingBusy = useRef(false);
+  const syncedInterval = useRef(false);
   const linkedBoats = desk.filter((seat) => seat.status === "active").reduce((sum, seat) => sum + seat.boats.length, 0);
   const localBill = plan ? accountBill(plan, boats.length, linkedBoats, interval) : null;
   // The server knows when a Professional is covered by a linked Broker, so its number wins once it arrives.
@@ -130,13 +135,58 @@ function HomeList() {
     setServerBill(null);
     getBill({ data: { interval } })
       .then((result) => {
-        if (live) setServerBill(result);
+        if (!live) return;
+        setServerBill(result);
+        // Start the toggle on the interval the subscription already bills at.
+        if (!syncedInterval.current && result.subscription?.interval) {
+          syncedInterval.current = true;
+          if (result.subscription.interval !== interval) setBillingInterval(result.subscription.interval);
+        }
       })
       .catch(() => undefined);
     return () => {
       live = false;
     };
-  }, [plan, interval, boats.length, linkedBoats]);
+  }, [plan, interval, boats.length, linkedBoats, billVersion]);
+
+  const subscription = serverBill?.subscription ?? null;
+  const onThisPrice = subscription !== null && subscription.plan === plan && subscription.interval === interval;
+  const payLabel = !subscription
+    ? `Pay $${bill?.amount ?? 0} with card`
+    : onThisPrice
+      ? subscription.cancelAtPeriodEnd
+        ? `Keep ${plan ? planTitle(plan) : "this plan"}: $${bill?.amount ?? 0} ${interval}`
+        : null
+      : `Switch to ${plan ? planTitle(plan) : ""} ${interval}: $${bill?.amount ?? 0}`;
+
+  function afterChange(result: ChangeResult) {
+    if (result.kind === "checkout") {
+      window.location.href = result.url;
+      return;
+    }
+    if (result.kind === "canceled") {
+      const date = result.endsAt ? new Date(result.endsAt).toLocaleDateString() : "the end of the paid period";
+      setNotice(`Auto-renew is off. Your plan stays until ${date}, then the account moves to Free. No further charges.`);
+    } else if (result.kind === "updated") {
+      setNotice(`Your subscription now bills ${planTitle(result.plan)} ${result.interval}. Stripe charges or credits the difference right away.`);
+    } else if (result.kind === "current") {
+      setNotice("Your subscription already bills this plan.");
+    }
+    setBillVersion((value) => value + 1);
+  }
+
+  async function manageBilling() {
+    if (billingBusy.current) return;
+    billingBusy.current = true;
+    setError("");
+    try {
+      const result = await openBillingPortal();
+      window.location.href = result.url;
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Could not open billing.");
+      billingBusy.current = false;
+    }
+  }
 
   function start() {
     if (full) return;
@@ -192,15 +242,20 @@ function HomeList() {
   }
 
   async function pay() {
+    if (billingBusy.current) return;
+    billingBusy.current = true;
     setError("");
+    setNotice("");
     setPaying(true);
     try {
       const result = await startCheckout({ data: { interval } });
-      window.location.href = result.url;
+      afterChange(result);
+      if (result.kind === "checkout") return; // Leaving for Stripe; keep the button disabled.
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Could not start the payment.");
-      setPaying(false);
     }
+    billingBusy.current = false;
+    setPaying(false);
   }
 
   async function switchPlan(next: PlanId) {
@@ -210,12 +265,19 @@ function HomeList() {
       setError(`${planTitle(next)} holds up to ${BOAT_CAP[next]} boat${BOAT_CAP[next] === 1 ? "" : "s"}. Delete the extras first.`);
       return;
     }
+    if (billingBusy.current) return;
+    billingBusy.current = true;
+    setNotice("");
     try {
-      await setPlan({ data: { plan: next } });
-      setPlanLocal(next);
+      // changePlan moves a live subscription in place (or turns off renewal for Free); otherwise it just saves the plan.
+      const result = await changePlan({ data: { plan: next, interval } });
+      if (result.kind === "saved" || result.kind === "updated" || result.kind === "current") setPlanLocal(next);
+      afterChange(result);
       await refreshDesk();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Could not change the account type.");
+    } finally {
+      billingBusy.current = false;
     }
   }
 
@@ -258,15 +320,28 @@ function HomeList() {
           </p>
           <p className="mt-2 text-base text-muted">{bill.detail}</p>
           {hint ? <p className="mt-2 text-sm text-muted">{hint}</p> : null}
-          {bill.amount > 0 ? (
-            <button
-              type="button"
-              onClick={() => void pay()}
-              disabled={paying}
-              className="mt-4 flex min-h-12 w-full items-center justify-center rounded-2xl bg-tide text-lg font-semibold text-paper hover:bg-tide-deep disabled:opacity-50"
-            >
-              {paying ? "Opening Stripe…" : `Pay $${bill.amount} with card`}
-            </button>
+          {subscription?.cancelAtPeriodEnd && subscription.periodEnd ? (
+            <p className="mt-2 text-sm text-muted">Auto-renew is off. This plan ends {new Date(subscription.periodEnd).toLocaleDateString()}.</p>
+          ) : null}
+          {bill.amount > 0 || subscription ? (
+            <>
+              {payLabel && bill.amount > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => void pay()}
+                  disabled={paying}
+                  className="mt-4 flex min-h-12 w-full items-center justify-center rounded-2xl bg-tide text-lg font-semibold text-paper hover:bg-tide-deep disabled:opacity-50"
+                >
+                  {paying ? (subscription ? "Updating…" : "Opening Stripe…") : payLabel}
+                </button>
+              ) : null}
+              {subscription ? (
+                <button type="button" onClick={() => void manageBilling()} className="mt-3 text-base font-semibold text-tide">
+                  Manage billing
+                </button>
+              ) : null}
+              {notice ? <p className="mt-3 text-base text-muted">{notice}</p> : null}
+            </>
           ) : (
             <p className="mt-3 text-base text-muted">Nothing due. Free accounts never need a card, and linked professionals are covered by their Broker.</p>
           )}

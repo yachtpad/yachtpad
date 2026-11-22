@@ -1,8 +1,7 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Button } from "@/components/ui";
-import { startCheckout } from "@/lib/pay-api";
+import { changePlan, startCheckout } from "@/lib/pay-api";
 import { capMessage, type PlanId } from "@/lib/plans";
-import { setPlan } from "@/lib/plans-api";
 import { refreshDesk, useBroker } from "@/lib/store";
 
 /** Shown when an account hits its boat cap: Free → Professional, Professional → Broker. */
@@ -10,23 +9,37 @@ export function UpgradePrompt({ plan }: { plan: PlanId }) {
   const setPlanLocal = useBroker((state) => state.setPlanLocal);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const pending = useRef(false);
   const cap = capMessage(plan);
   if (!cap) return null;
   const next = cap.upgradeTo;
 
   async function upgrade() {
+    if (pending.current) return; // Double-click guard.
+    pending.current = true;
     setError("");
     setBusy(true);
     try {
-      await setPlan({ data: { plan: next } });
+      // A live subscription moves in place, keeping its interval. Otherwise save the plan, then open Checkout.
+      const changed = await changePlan({ data: { plan: next } });
+      if (changed.kind === "checkout") {
+        window.location.href = changed.url;
+        return;
+      }
       setPlanLocal(next);
       await refreshDesk();
-      const result = await startCheckout({ data: { interval: "monthly" } });
-      window.location.href = result.url;
+      if (changed.kind === "saved") {
+        const result = await startCheckout({ data: { interval: "monthly" } });
+        if (result.kind === "checkout") {
+          window.location.href = result.url;
+          return;
+        }
+      }
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Could not start the upgrade.");
-      setBusy(false);
     }
+    pending.current = false;
+    setBusy(false);
   }
 
   return (

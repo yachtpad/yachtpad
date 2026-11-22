@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql } from "@/lib/db";
 import { asBoat } from "@/lib/boats-api";
+import { coverLinkedProfessional, hasLiveSubscription, syncSubscriptionQuantity } from "@/lib/pay-api";
 import { isPlanId, type PlanId } from "@/lib/plans";
 import type { Boat } from "@/lib/types";
 
@@ -86,6 +87,11 @@ export const setPlan = createServerFn({ method: "POST" })
   })
   .handler(async ({ context, data }) => {
     const sql = await getSql();
+    const current = await sql<{ plan: string }>`select plan from account_plans where user_id = ${context.userId}`;
+    if (current[0]?.plan !== data.plan && (await hasLiveSubscription(context.userId))) {
+      // A paid plan change has to move the Stripe subscription too; changePlan does both.
+      throw new Error("This account has a subscription. Change plans from the billing card so Stripe stays in step.");
+    }
     if (data.plan === "personal") {
       const rows = await sql<{ id: string }>`select id from boats where user_id = ${context.userId}`;
       if (rows.length > 1) {
@@ -149,10 +155,16 @@ export const answerInvite = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     const sql = await getSql();
     if (data.accept) {
-      await sql`
+      const links = await sql<{ brokerage_id: string }>`
         update desk_links set status = 'active'
         where id = ${data.id} and professional_id = ${context.userId} and status = 'pending'
+        returning brokerage_id
       `;
+      if (links[0]) {
+        // The Broker now pays for these boats: raise its quantity and stop the professional's own renewal.
+        await syncSubscriptionQuantity(links[0].brokerage_id);
+        await coverLinkedProfessional(context.userId);
+      }
     } else {
       await sql`delete from desk_links where id = ${data.id} and professional_id = ${context.userId}`;
     }
@@ -167,9 +179,12 @@ export const unlinkDesk = createServerFn({ method: "POST" })
   })
   .handler(async ({ context, data }) => {
     const sql = await getSql();
-    await sql`
+    const links = await sql<{ brokerage_id: string; status: string }>`
       delete from desk_links
       where id = ${data.id} and (brokerage_id = ${context.userId} or professional_id = ${context.userId})
+      returning brokerage_id, status
     `;
+    // The Broker stops paying for that professional's boats. The professional is back to $15 and pays from the billing card.
+    if (links[0]?.status === "active") await syncSubscriptionQuantity(links[0].brokerage_id);
     return { ok: true as const };
   });

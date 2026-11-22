@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import type Stripe from "stripe";
 import { getSql } from "@/lib/db";
-import { planForPrice, stripe } from "@/lib/pay-api";
+import { LIVE_STATUSES, planForPrice, stripe } from "@/lib/pay-api";
 import { isBillingInterval, isPlanId } from "@/lib/plans";
 
 /**
@@ -118,13 +118,27 @@ async function checkoutCompleted(session: Stripe.Checkout.Session, created: numb
   const sql = await getSql();
   const users = await sql<{ id: string }>`select id from "user" where id = ${userId}`;
   if (!users[0]) return; // Account deleted since checkout started.
+
+  // One subscription per account. If an older one is still live (two Checkout tabs, or a checkout
+  // from before this fix), end it now; prorate credits its unused time to that customer's balance.
+  const before = await sql<{ stripe_subscription_id: string | null }>`
+    select stripe_subscription_id from billing_subscriptions where user_id = ${userId}
+  `;
+  const older = before[0]?.stripe_subscription_id;
+  if (older && older !== subscriptionId) {
+    const old = await stripe().subscriptions.retrieve(older);
+    if (LIVE_STATUSES.includes(old.status)) {
+      console.warn("[stripe-webhook] replacing a second live subscription", userId, older, "->", subscriptionId);
+      await stripe().subscriptions.cancel(older, { prorate: true });
+    }
+  }
   await sql`
     insert into billing_subscriptions
       (user_id, stripe_customer_id, stripe_subscription_id, stripe_item_id, plan, billing_interval,
-       status, quantity, current_period_end, last_event_at, updated_at)
+       status, quantity, cancel_at_period_end, current_period_end, last_event_at, updated_at)
     values
       (${userId}, ${customerId}, ${subscriptionId}, ${read.item?.id ?? null}, ${plan}, ${interval},
-       ${sub.status}, ${read.quantity}, ${read.periodEnd}, ${created}, now())
+       ${sub.status}, ${read.quantity}, ${sub.cancel_at_period_end === true}, ${read.periodEnd}, ${created}, now())
     on conflict (user_id) do update set
       stripe_customer_id = excluded.stripe_customer_id,
       stripe_subscription_id = excluded.stripe_subscription_id,
@@ -133,6 +147,7 @@ async function checkoutCompleted(session: Stripe.Checkout.Session, created: numb
       billing_interval = excluded.billing_interval,
       status = excluded.status,
       quantity = excluded.quantity,
+      cancel_at_period_end = excluded.cancel_at_period_end,
       current_period_end = excluded.current_period_end,
       last_event_at = greatest(billing_subscriptions.last_event_at, excluded.last_event_at),
       updated_at = now()
@@ -151,12 +166,15 @@ async function subscriptionChanged(sub: Stripe.Subscription, created: number) {
       plan = coalesce(${read.plan}, plan),
       billing_interval = coalesce(${read.interval}, billing_interval),
       quantity = ${read.quantity},
+      cancel_at_period_end = ${sub.cancel_at_period_end === true},
       current_period_end = ${read.periodEnd},
       last_event_at = ${created},
       updated_at = now()
     where stripe_subscription_id = ${sub.id} and last_event_at <= ${created}
     returning user_id
   `;
+  // An in-place plan/interval switch changes the item's price, and planForPrice maps it back to the plan.
+  // A declined switch (pending_update) leaves the old price on the item, so the old plan is kept.
   const userId = rows[0]?.user_id;
   if (userId && read.plan && (sub.status === "active" || sub.status === "trialing")) await savePlan(userId, read.plan);
 }
@@ -168,9 +186,19 @@ async function subscriptionDeleted(sub: Stripe.Subscription, created: number) {
     where stripe_subscription_id = ${sub.id}
     returning user_id
   `;
-  // Downgrade to Free. Boats are never deleted; Free just can't add more past one.
   const userId = rows[0]?.user_id;
-  if (userId) await savePlan(userId, "personal");
+  if (!userId) return;
+  // A Professional on a Broker's desk stays Professional: the Broker pays for them.
+  const covered = await sql<{ id: string }>`
+    select desk_links.id from desk_links
+    join account_plans on account_plans.user_id = desk_links.professional_id
+    where desk_links.professional_id = ${userId} and desk_links.status = 'active' and account_plans.plan = 'professional'
+    limit 1
+  `;
+  if (covered[0]) return;
+  // Downgrade to Free. Boats are never deleted; Free just can't add more past one. A Broker's desk links end.
+  await sql`delete from desk_links where brokerage_id = ${userId}`;
+  await savePlan(userId, "personal");
 }
 
 /** Subscription id on an invoice (new API: parent.subscription_details; old API: subscription). */

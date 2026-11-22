@@ -10,6 +10,7 @@ create table if not exists billing_subscriptions (
   billing_interval       text check (billing_interval in ('monthly', 'yearly')),
   status                 text not null,
   quantity               integer,
+  cancel_at_period_end   boolean not null default false,
   current_period_end     timestamptz,
   paid_through           timestamptz,
   last_event_at          bigint not null default 0,
