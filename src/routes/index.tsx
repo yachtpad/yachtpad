@@ -1,0 +1,432 @@
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { useRef, useState } from "react";
+import { DeleteAccount } from "@/components/delete-account";
+import { LegalLinks, RightsLine } from "@/components/legal-links";
+import { Marketing } from "@/components/marketing";
+import { Button, Field, Screen, Stack } from "@/components/ui";
+import { UserButton } from "@/lib/auth/gates";
+import { useCurrentUserState } from "@/lib/auth/use-current-user";
+import { parseBoatFile } from "@/lib/export";
+import { PLANS, accountBill, planTitle, type PlanId } from "@/lib/plans";
+import { startCheckout } from "@/lib/pay-api";
+import { answerInvite, inviteProfessional, setPlan, unlinkDesk } from "@/lib/plans-api";
+import { chapterLabel, stepsFor } from "@/lib/steps";
+import { newBoat, refreshDesk, useBoatsReady, useBroker } from "@/lib/store";
+import { boatTitle, type Boat } from "@/lib/types";
+
+export const Route = createFileRoute("/")({
+  component: Home,
+});
+
+const PATH = ["The boat and the people", "Papers", "Walk around", "Motors, helms, and gear", "Safety", "Dock check", "Sea trial"];
+
+function Home() {
+  const { user, isPending } = useCurrentUserState();
+  if (isPending || !user) return <Marketing />;
+  return <HomeGate />;
+}
+
+function HomeGate() {
+  const ready = useBoatsReady();
+  const plan = useBroker((state) => state.plan);
+  if (!ready) {
+    return (
+      <Screen>
+        <p className="text-lg text-muted">Opening your account…</p>
+      </Screen>
+    );
+  }
+  if (!plan) return <PlanPicker />;
+  return <HomeList />;
+}
+
+function PlanPicker() {
+  const boats = useBroker((state) => state.boats);
+  const setPlanLocal = useBroker((state) => state.setPlanLocal);
+  const [busy, setBusy] = useState<PlanId | null>(null);
+  const [error, setError] = useState("");
+
+  async function choose(plan: PlanId) {
+    setError("");
+    setBusy(plan);
+    try {
+      await setPlan({ data: { plan } });
+      setPlanLocal(plan);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Could not save that account type.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <Screen>
+      <div className="flex items-start justify-between gap-3">
+        <p className="text-sm font-semibold text-tide">Yacht Pad</p>
+        <UserButton />
+      </div>
+      <h1 className="mt-2 font-display text-4xl leading-tight text-ink">Which account is this?</h1>
+      <p className="mt-3 text-lg text-pretty text-muted">
+        The walkthrough is the same. Personal is free for one boat. A professional's first boat is free, then $5 a boat. A brokerage pays $5 for each of its boats and another $5 for each boat on a linked professional.
+      </p>
+      <div className="mt-6 grid gap-3">
+        {PLANS.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            disabled={busy !== null || (item.id === "personal" && boats.length > 1)}
+            onClick={() => void choose(item.id)}
+            className="rounded-2xl border border-line bg-card p-4 text-left disabled:opacity-50"
+          >
+            <span className="flex items-baseline justify-between gap-3">
+              <span className="font-display text-2xl text-ink">{item.title}</span>
+              <span className="text-sm font-semibold text-tide">{item.price}</span>
+            </span>
+            <span className="mt-1 block text-base text-muted">{item.say}</span>
+            {busy === item.id ? <span className="mt-2 block text-sm text-muted">Saving…</span> : null}
+          </button>
+        ))}
+      </div>
+      {boats.length > 1 ? (
+        <p className="mt-4 text-base text-muted">This login already has more than one boat, so Personal is not available until you delete the extras.</p>
+      ) : null}
+      {error ? <p className="mt-4 text-base text-brass">{error}</p> : null}
+    </Screen>
+  );
+}
+
+function HomeList() {
+  const boats = useBroker((state) => state.boats);
+  const plan = useBroker((state) => state.plan);
+  const invites = useBroker((state) => state.invites);
+  const desk = useBroker((state) => state.desk);
+  const addBoat = useBroker((state) => state.addBoat);
+  const addDeskBoat = useBroker((state) => state.addDeskBoat);
+  const setPlanLocal = useBroker((state) => state.setPlanLocal);
+  const navigate = useNavigate();
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [error, setError] = useState("");
+  const [email, setEmail] = useState("");
+  const [linking, setLinking] = useState(false);
+  const [changing, setChanging] = useState(false);
+  const [paying, setPaying] = useState(false);
+  const linkedBoats = desk.filter((seat) => seat.status === "active").reduce((sum, seat) => sum + seat.boats.length, 0);
+  const bill = plan ? accountBill(plan, boats.length, linkedBoats) : null;
+  const full = plan === "personal" && boats.length >= 1;
+  const nextCosts = plan === "brokerage" || (plan === "professional" && boats.length >= 1);
+
+  function start() {
+    if (full) {
+      setError("A Personal account holds one free boat.");
+      return;
+    }
+    const boat = newBoat();
+    addBoat(boat);
+    void navigate({ to: "/boats/$boatId", params: { boatId: boat.id }, search: { view: "walk" } });
+  }
+
+  async function onImport(file: File) {
+    setError("");
+    if (full) {
+      setError("A Personal account holds one boat.");
+      return;
+    }
+    const boat = parseBoatFile(await file.text());
+    if (!boat) {
+      setError("That file is not a Yacht Pad boat.");
+      return;
+    }
+    addBoat(boat);
+    void navigate({ to: "/boats/$boatId", params: { boatId: boat.id }, search: { view: "file" } });
+  }
+
+  async function link() {
+    setError("");
+    setLinking(true);
+    try {
+      await inviteProfessional({ data: { email } });
+      setEmail("");
+      await refreshDesk();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Could not send that link.");
+    } finally {
+      setLinking(false);
+    }
+  }
+
+  async function respond(id: string, accept: boolean) {
+    setError("");
+    try {
+      await answerInvite({ data: { id, accept } });
+      await refreshDesk();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Could not update that link.");
+    }
+  }
+
+  async function drop(id: string) {
+    setError("");
+    try {
+      await unlinkDesk({ data: { id } });
+      await refreshDesk();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Could not remove that link.");
+    }
+  }
+
+  async function pay() {
+    setError("");
+    setPaying(true);
+    try {
+      const result = await startCheckout();
+      window.location.href = result.url;
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Could not start the payment.");
+      setPaying(false);
+    }
+  }
+
+  async function switchPlan(next: PlanId) {
+    setError("");
+    setChanging(false);
+    try {
+      await setPlan({ data: { plan: next } });
+      setPlanLocal(next);
+      await refreshDesk();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Could not change the account type.");
+    }
+  }
+
+  const headline =
+    plan === "personal" ? "A full profile for your boat." : plan === "brokerage" ? "A full profile for the desk." : "A full profile for every boat.";
+
+  return (
+    <Screen>
+      <div className="flex items-start justify-between gap-3">
+        <p className="text-sm font-semibold text-tide">Yacht Pad{plan ? ` · ${planTitle(plan)}` : ""}</p>
+        <UserButton />
+      </div>
+      <h1 className="mt-2 font-display text-4xl leading-tight text-ink">{headline}</h1>
+      <p className="mt-3 text-lg text-pretty text-muted">
+        Follow the steps, from the first look through the sea trial. Each boat is saved to this account, and you can still download a file to share.
+      </p>
+      {bill ? (
+        <div className="mt-4 rounded-2xl border border-line bg-card px-4 py-4">
+          <p className="text-sm font-semibold text-tide">This month</p>
+          <p className="mt-1">
+            <span className="font-display text-4xl text-ink">${bill.amount}</span>
+            <span className="ml-2 text-base text-muted">billed monthly</span>
+          </p>
+          <p className="mt-2 text-base text-muted">{bill.detail}</p>
+          {bill.amount > 0 ? (
+            <button
+              type="button"
+              onClick={() => void pay()}
+              disabled={paying}
+              className="mt-4 flex min-h-12 w-full items-center justify-center rounded-2xl bg-tide text-lg font-semibold text-paper hover:bg-tide-deep disabled:opacity-50"
+            >
+              {paying ? "Opening Stripe…" : `Pay $${bill.amount} with card`}
+            </button>
+          ) : (
+            <p className="mt-3 text-base text-muted">Nothing due. Personal is free, and the first Professional boat is free.</p>
+          )}
+        </div>
+      ) : null}
+
+      {invites.length > 0 ? (
+        <section className="mt-6 grid gap-3">
+          {invites.map((invite) => (
+            <div key={invite.id} className="rounded-2xl border border-line bg-card p-4">
+              <p className="font-semibold text-ink">{invite.name} wants this account on their brokerage desk.</p>
+              <p className="mt-1 text-base text-muted">{invite.email} would be able to open and edit your boats. You can remove the link later.</p>
+              <div className="mt-4 grid grid-cols-2 gap-3">
+                <Button onClick={() => void respond(invite.id, true)}>Accept</Button>
+                <Button tone="quiet" onClick={() => void respond(invite.id, false)}>
+                  No
+                </Button>
+              </div>
+            </div>
+          ))}
+        </section>
+      ) : null}
+
+      <div className="mt-6">
+        <Stack>
+          {full ? (
+            <p className="text-lg text-muted">This Personal account already has its one free boat. Open it below to change it.</p>
+          ) : (
+            <Button onClick={start}>Start a boat</Button>
+          )}
+          {nextCosts ? <p className="text-base text-muted">The next boat is $5.</p> : null}
+          {full ? null : (
+            <Button tone="quiet" onClick={() => fileRef.current?.click()}>
+              Bring in a saved boat
+            </Button>
+          )}
+          <input
+            ref={fileRef}
+            className="sr-only"
+            type="file"
+            accept="application/json,.json"
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              if (file) void onImport(file);
+              event.target.value = "";
+            }}
+          />
+          {error ? <p className="text-base text-brass">{error}</p> : null}
+        </Stack>
+      </div>
+
+      <BoatCards title={plan === "personal" ? "Your boat" : "Your boats"} boats={boats} empty="No boats yet. Start with the button above." />
+
+      {plan === "brokerage" ? (
+        <section className="mt-10">
+          <h2 className="font-display text-2xl text-ink">Desk</h2>
+          <p className="mt-2 text-lg text-muted">Link a Professional account. They have to accept before you can see their boats.</p>
+          <form
+            className="mt-4 grid gap-3"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void link();
+            }}
+          >
+            <Field label="Professional's email" type="email" value={email} placeholder="name@email.com" onChange={(event) => setEmail(event.target.value)} />
+            <Button type="submit" disabled={linking}>
+              {linking ? "Sending…" : "Send a link"}
+            </Button>
+          </form>
+          <ul className="mt-4 grid gap-3">
+            {desk.map((seat) => (
+              <li key={seat.linkId} className="rounded-2xl border border-line bg-card p-4">
+                <p className="font-display text-2xl text-ink">{seat.name}</p>
+                <p className="mt-1 text-base text-muted">
+                  {seat.email} · {seat.status === "pending" ? "Waiting for them to accept" : `${seat.boats.length} boat${seat.boats.length === 1 ? "" : "s"}`}
+                </p>
+                {seat.status === "active" ? (
+                  <div className="mt-4">
+                    <Button
+                      onClick={() => {
+                        const boat = newBoat();
+                        addDeskBoat(seat.professionalId, boat);
+                        void navigate({ to: "/boats/$boatId", params: { boatId: boat.id }, search: { view: "walk" } });
+                      }}
+                    >
+                      Start a boat for them — $5 on this bill
+                    </Button>
+                  </div>
+                ) : null}
+                {seat.boats.length > 0 ? (
+                  <ul className="mt-4 grid gap-3">
+                    {seat.boats.map((boat) => (
+                      <li key={boat.id}>
+                        <BoatLinks boat={boat} />
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+                <button type="button" className="mt-4 min-h-11 text-base font-semibold text-tide" onClick={() => void drop(seat.linkId)}>
+                  Remove link
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+
+      <section className="mt-10">
+        <h2 className="font-display text-2xl text-ink">The steps</h2>
+        <ol className="mt-4 grid gap-2">
+          {PATH.map((label, index) => (
+            <li key={label} className="flex items-center gap-3 rounded-2xl border border-line bg-card px-4 py-3">
+              <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-tide text-sm font-semibold text-paper">
+                {index + 1}
+              </span>
+              <span className="text-lg">{label}</span>
+            </li>
+          ))}
+        </ol>
+      </section>
+
+      <section className="mt-10">
+        <button type="button" className="min-h-11 text-base font-semibold text-tide" onClick={() => setChanging((value) => !value)}>
+          {changing ? "Hide account types" : "Change account type"}
+        </button>
+        {changing ? (
+          <div className="mt-3 grid gap-3">
+            {PLANS.filter((item) => item.id !== plan).map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => void switchPlan(item.id)}
+                className="rounded-2xl border border-line bg-card p-4 text-left"
+              >
+                <span className="font-semibold text-ink">{item.title}</span>
+                <span className="mt-1 block text-base text-muted">
+                  {item.price}. {item.say}
+                </span>
+              </button>
+            ))}
+          </div>
+        ) : null}
+      </section>
+      <LegalLinks />
+      <DeleteAccount />
+      <RightsLine />
+    </Screen>
+  );
+}
+
+function BoatCards({ title, boats, empty }: { title: string; boats: Boat[]; empty: string }) {
+  return (
+    <section className="mt-10">
+      <h2 className="font-display text-2xl text-ink">{title}</h2>
+      {boats.length === 0 ? <p className="mt-3 text-lg text-muted">{empty}</p> : null}
+      <ul className="mt-4 grid gap-3">
+        {boats.map((boat) => (
+          <li key={boat.id} className="rounded-2xl border border-line bg-card p-4">
+            <BoatLinks boat={boat} />
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function BoatLinks({ boat }: { boat: Boat }) {
+  const steps = stepsFor(boat);
+  const current = steps.find((step) => step.id === boat.cursor) ?? steps[0];
+  const index = Math.max(0, steps.findIndex((step) => step.id === current.id));
+  const progress = Math.round((index / Math.max(1, steps.length - 1)) * 100);
+  return (
+    <>
+      <p className="font-display text-2xl text-ink">{boatTitle(boat)}</p>
+      <p className="mt-1 text-base text-muted">
+        {boat.owner.name ? `${boat.owner.name} · ` : ""}
+        {current.id === "done" ? "Profile ready" : `Next: ${chapterLabel(current.chapter)}`}
+      </p>
+      <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-paper-deep">
+        <div className="h-full bg-tide" style={{ width: `${progress}%` }} />
+      </div>
+      <div className="mt-4 grid grid-cols-2 gap-3">
+        <Link
+          to="/boats/$boatId"
+          params={{ boatId: boat.id }}
+          search={{ view: "walk" }}
+          className="inline-flex min-h-12 items-center justify-center rounded-2xl bg-tide px-3 font-semibold text-paper"
+        >
+          Continue
+        </Link>
+        <Link
+          to="/boats/$boatId"
+          params={{ boatId: boat.id }}
+          search={{ view: "file" }}
+          className="inline-flex min-h-12 items-center justify-center rounded-2xl border border-line bg-paper px-3 font-semibold text-ink"
+        >
+          Profile
+        </Link>
+      </div>
+    </>
+  );
+}
