@@ -327,6 +327,38 @@ export const openBillingPortal = createServerFn({ method: "POST" })
     return { url: session.url };
   });
 
+/**
+ * Account deletion: end the account's Stripe subscription immediately, before its rows are removed
+ * (the billing row goes with the user, so nothing could find the subscription afterwards).
+ * prorate: false means no credit or refund for unused time; refund by hand in Stripe if wanted.
+ * Never throws: a Stripe outage must not block someone deleting their account. Failures are logged
+ * with the subscription id so they can be cancelled by hand.
+ */
+export async function cancelSubscriptionForDeletedAccount(userId: string) {
+  let subscriptionId: string | null = null;
+  try {
+    const sql = await getSql();
+    const rows = await sql<{ stripe_subscription_id: string | null; status: string }>`
+      select stripe_subscription_id, status from billing_subscriptions where user_id = ${userId}
+    `;
+    subscriptionId = rows[0]?.stripe_subscription_id ?? null;
+    if (!subscriptionId || rows[0]?.status === "canceled") return;
+    await stripe().subscriptions.cancel(
+      subscriptionId,
+      { prorate: false, invoice_now: false },
+      { idempotencyKey: `delete-account:${userId}:${subscriptionId}` },
+    );
+    console.info("[billing] canceled subscription for deleted account", userId, subscriptionId);
+  } catch (caught) {
+    const code = (caught as { code?: string } | null)?.code;
+    if (code === "resource_missing") {
+      console.info("[billing] deleted account had no live Stripe subscription", userId, subscriptionId);
+    } else {
+      console.error("[billing] could not cancel subscription for deleted account; cancel it in Stripe", userId, subscriptionId, caught);
+    }
+  }
+}
+
 /** A Professional just linked to a Broker owes $0, so stop their own subscription renewing. Never throws. */
 export async function coverLinkedProfessional(userId: string) {
   try {

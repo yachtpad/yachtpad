@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql } from "@/lib/db";
-import { syncBoatBilling, syncSubscriptionQuantity } from "@/lib/pay-api";
+import { cancelSubscriptionForDeletedAccount, syncBoatBilling, syncSubscriptionQuantity } from "@/lib/pay-api";
 import { canAddBoat, capMessage } from "@/lib/plans";
 import { blankBoat, emptyPerson, type Boat } from "@/lib/types";
 
@@ -164,8 +164,16 @@ export const deleteAccount = createServerFn({ method: "POST" })
     const sql = await getSql();
     const people = await sql<{ email: string }>`select email from "user" where id = ${context.userId}`;
     const email = people[0]?.email ?? "";
+    // Stop billing first, while the billing row still says which subscription is theirs.
+    await cancelSubscriptionForDeletedAccount(context.userId);
+    const brokers = await sql<{ brokerage_id: string }>`
+      select brokerage_id from desk_links where professional_id = ${context.userId} and status = 'active'
+    `;
     await sql`delete from boats where user_id = ${context.userId}`;
     if (email) await sql`delete from verification where identifier = ${email}`;
+    // Cascades to account_plans, desk_links, and billing_subscriptions.
     await sql`delete from "user" where id = ${context.userId}`;
+    // Brokers that covered this professional stop paying for those boats.
+    for (const broker of brokers) await syncSubscriptionQuantity(broker.brokerage_id);
     return { ok: true as const };
   });

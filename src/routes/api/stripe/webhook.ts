@@ -186,6 +186,8 @@ async function subscriptionDeleted(sub: Stripe.Subscription, created: number) {
     where stripe_subscription_id = ${sub.id}
     returning user_id
   `;
+  // No row: the account was deleted (its billing row went with it), or this is a subscription we never
+  // recorded. Nothing to update; the 200 stops Stripe retrying.
   const userId = rows[0]?.user_id;
   if (!userId) return;
   // A Professional on a Broker's desk stays Professional: the Broker pays for them.
