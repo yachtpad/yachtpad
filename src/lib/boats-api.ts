@@ -1,6 +1,8 @@
 import { createServerFn } from "@tanstack/react-start";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql } from "@/lib/db";
+import { syncBoatBilling, syncSubscriptionQuantity } from "@/lib/pay-api";
+import { canAddBoat, capMessage } from "@/lib/plans";
 import { blankBoat, emptyPerson, type Boat } from "@/lib/types";
 
 export function asBoat(value: unknown): Boat | null {
@@ -66,9 +68,10 @@ export const saveBoat = createServerFn({ method: "POST" })
     if (existing[0] && existing[0].user_id !== context.userId) {
       throw new Error("That boat belongs to another account.");
     }
-    if (plan === "personal" && !existing[0]) {
+    if (!existing[0]) {
+      // Plan caps apply to new boats only; edits to existing boats always save.
       const owned = await sql<{ id: string }>`select id from boats where user_id = ${context.userId}`;
-      if (owned.length >= 1) throw new Error("A Personal account holds one boat.");
+      if (!canAddBoat(plan, owned.length)) throw new Error(capMessage(plan)?.text ?? "This account is full.");
     }
     const json = JSON.stringify(boat);
     await sql`
@@ -78,6 +81,7 @@ export const saveBoat = createServerFn({ method: "POST" })
       set data = excluded.data, updated_at = now()
       where boats.user_id = ${context.userId}
     `;
+    if (!existing[0]) await syncBoatBilling(context.userId);
     return { ok: true as const };
   });
 
@@ -92,6 +96,7 @@ export const deleteBoat = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     const sql = await getSql();
     await sql`delete from boats where id = ${data.id} and user_id = ${context.userId}`;
+    await syncBoatBilling(context.userId);
     return { ok: true as const };
   });
 
@@ -125,6 +130,7 @@ export const saveDeskBoat = createServerFn({ method: "POST" })
       set data = excluded.data, updated_at = now()
       where boats.user_id = ${data.professionalId}
     `;
+    if (!existing[0]) await syncSubscriptionQuantity(context.userId);
     return { ok: true as const };
   });
 
@@ -144,6 +150,7 @@ export const deleteDeskBoat = createServerFn({ method: "POST" })
     `;
     if (!links[0]) throw new Error("That professional is not on your desk.");
     await sql`delete from boats where id = ${data.id} and user_id = ${data.professionalId}`;
+    await syncSubscriptionQuantity(context.userId);
     return { ok: true as const };
   });
 

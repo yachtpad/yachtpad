@@ -1,5 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { SitePage } from "@/components/site";
+import { PLANS } from "@/lib/plans";
 
 const STEPS = [
   { title: "The boat and the people", say: "Owner, captain, contact details, and the hull itself." },
@@ -51,23 +52,15 @@ export function Marketing() {
       <section className="mt-16">
         <h2 className="font-display text-3xl text-ink">Accounts</h2>
         <div className="mt-6 grid gap-3 sm:grid-cols-3">
-          <div className="rounded-2xl border border-line bg-card p-5">
-            <h3 className="font-display text-2xl text-ink">Personal</h3>
-            <p className="mt-1 text-sm font-semibold text-tide">Free</p>
-            <p className="mt-2 text-base text-muted">One boat. Open it, change it, and export it whenever you want.</p>
-          </div>
-          <div className="rounded-2xl border border-line bg-card p-5">
-            <h3 className="font-display text-2xl text-ink">Professional</h3>
-            <p className="mt-1 text-sm font-semibold text-tide">First boat free, then $5 a boat</p>
-            <p className="mt-2 text-base text-muted">For anyone who keeps more than one boat on file.</p>
-          </div>
-          <div className="rounded-2xl border border-line bg-card p-5">
-            <h3 className="font-display text-2xl text-ink">Brokerage</h3>
-            <p className="mt-1 text-sm font-semibold text-tide">$5 per boat</p>
-            <p className="mt-2 text-base text-muted">Link professional accounts and see the boats they accept.</p>
-          </div>
+          {PLANS.map((item) => (
+            <div key={item.id} className="rounded-2xl border border-line bg-card p-5">
+              <h3 className="font-display text-2xl text-ink">{item.title}</h3>
+              <p className="mt-1 text-sm font-semibold text-tide">{item.price}</p>
+              <p className="mt-2 text-base text-muted">{item.say}</p>
+            </div>
+          ))}
         </div>
-        <p className="mt-4 text-sm text-muted">The bill is shown in the app. Pay with a card when the amount is above zero.</p>
+        <p className="mt-4 text-sm text-muted">Pay monthly or yearly with a card. Free never asks for one.</p>
       </section>
 
       <section className="mt-16 rounded-2xl border border-line bg-card p-6">

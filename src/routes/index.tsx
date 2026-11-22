@@ -1,14 +1,15 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { DeleteAccount } from "@/components/delete-account";
 import { LegalLinks, RightsLine } from "@/components/legal-links";
 import { Marketing } from "@/components/marketing";
 import { Button, Field, Screen, Stack } from "@/components/ui";
+import { UpgradePrompt } from "@/components/upgrade-prompt";
 import { UserButton } from "@/lib/auth/gates";
 import { useCurrentUserState } from "@/lib/auth/use-current-user";
 import { parseBoatFile } from "@/lib/export";
-import { PLANS, accountBill, planTitle, type PlanId } from "@/lib/plans";
-import { startCheckout } from "@/lib/pay-api";
+import { BOAT_CAP, PLANS, PRICES, accountBill, canAddBoat, freeHint, intervalWord, planTitle, type BillingInterval, type PlanId } from "@/lib/plans";
+import { getBill, startCheckout } from "@/lib/pay-api";
 import { answerInvite, inviteProfessional, setPlan, unlinkDesk } from "@/lib/plans-api";
 import { chapterLabel, stepsFor } from "@/lib/steps";
 import { newBoat, refreshDesk, useBoatsReady, useBroker } from "@/lib/store";
@@ -67,14 +68,14 @@ function PlanPicker() {
       </div>
       <h1 className="mt-2 font-display text-4xl leading-tight text-ink">Which account is this?</h1>
       <p className="mt-3 text-lg text-pretty text-muted">
-        The walkthrough is the same. Personal is free for one boat. A professional's first boat is free, then $5 a boat. A brokerage pays $5 for each of its boats and another $5 for each boat on a linked professional.
+        The walkthrough is the same. Free covers one boat. Professional is $15 a month or $150 a year for up to five boats. A Broker pays $5 a boat each month, or $50 a year, for its own boats and each boat on a linked professional.
       </p>
       <div className="mt-6 grid gap-3">
         {PLANS.map((item) => (
           <button
             key={item.id}
             type="button"
-            disabled={busy !== null || (item.id === "personal" && boats.length > 1)}
+            disabled={busy !== null || boats.length > BOAT_CAP[item.id]}
             onClick={() => void choose(item.id)}
             className="rounded-2xl border border-line bg-card p-4 text-left disabled:opacity-50"
           >
@@ -88,7 +89,9 @@ function PlanPicker() {
         ))}
       </div>
       {boats.length > 1 ? (
-        <p className="mt-4 text-base text-muted">This login already has more than one boat, so Personal is not available until you delete the extras.</p>
+        <p className="mt-4 text-base text-muted">
+          This login already has {boats.length} boats, so {boats.length > BOAT_CAP.professional ? "Free and Professional are" : "Free is"} not available until you delete the extras.
+        </p>
       ) : null}
       {error ? <p className="mt-4 text-base text-brass">{error}</p> : null}
     </Screen>
@@ -110,16 +113,33 @@ function HomeList() {
   const [linking, setLinking] = useState(false);
   const [changing, setChanging] = useState(false);
   const [paying, setPaying] = useState(false);
+  const [interval, setBillingInterval] = useState<BillingInterval>("monthly");
+  const [serverBill, setServerBill] = useState<{ amount: number; detail: string } | null>(null);
   const linkedBoats = desk.filter((seat) => seat.status === "active").reduce((sum, seat) => sum + seat.boats.length, 0);
-  const bill = plan ? accountBill(plan, boats.length, linkedBoats) : null;
-  const full = plan === "personal" && boats.length >= 1;
-  const nextCosts = plan === "brokerage" || (plan === "professional" && boats.length >= 1);
+  const localBill = plan ? accountBill(plan, boats.length, linkedBoats, interval) : null;
+  // The server knows when a Professional is covered by a linked Broker, so its number wins once it arrives.
+  const bill = localBill && serverBill ? serverBill : localBill;
+  const full = !canAddBoat(plan, boats.length);
+  const nextCosts = plan === "brokerage";
+  const boatPrice = `$${PRICES.brokerage[interval]} a ${intervalWord(interval)}`;
+  const hint = freeHint(plan, boats.length);
+
+  useEffect(() => {
+    if (!plan || plan === "personal") return;
+    let live = true;
+    setServerBill(null);
+    getBill({ data: { interval } })
+      .then((result) => {
+        if (live) setServerBill(result);
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [plan, interval, boats.length, linkedBoats]);
 
   function start() {
-    if (full) {
-      setError("A Personal account holds one free boat.");
-      return;
-    }
+    if (full) return;
     const boat = newBoat();
     addBoat(boat);
     void navigate({ to: "/boats/$boatId", params: { boatId: boat.id }, search: { view: "walk" } });
@@ -127,10 +147,7 @@ function HomeList() {
 
   async function onImport(file: File) {
     setError("");
-    if (full) {
-      setError("A Personal account holds one boat.");
-      return;
-    }
+    if (full) return;
     const boat = parseBoatFile(await file.text());
     if (!boat) {
       setError("That file is not a Yacht Pad boat.");
@@ -178,7 +195,7 @@ function HomeList() {
     setError("");
     setPaying(true);
     try {
-      const result = await startCheckout();
+      const result = await startCheckout({ data: { interval } });
       window.location.href = result.url;
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Could not start the payment.");
@@ -189,6 +206,10 @@ function HomeList() {
   async function switchPlan(next: PlanId) {
     setError("");
     setChanging(false);
+    if (boats.length > BOAT_CAP[next]) {
+      setError(`${planTitle(next)} holds up to ${BOAT_CAP[next]} boat${BOAT_CAP[next] === 1 ? "" : "s"}. Delete the extras first.`);
+      return;
+    }
     try {
       await setPlan({ data: { plan: next } });
       setPlanLocal(next);
@@ -213,12 +234,30 @@ function HomeList() {
       </p>
       {bill ? (
         <div className="mt-4 rounded-2xl border border-line bg-card px-4 py-4">
-          <p className="text-sm font-semibold text-tide">This month</p>
+          <div className="flex items-center justify-between gap-3">
+            <p className="text-sm font-semibold text-tide">{interval === "yearly" ? "This year" : "This month"}</p>
+            {plan !== "personal" ? (
+              <div className="flex gap-1 rounded-full border border-line p-1 text-sm font-semibold">
+                {(["monthly", "yearly"] as const).map((option) => (
+                  <button
+                    key={option}
+                    type="button"
+                    aria-pressed={interval === option}
+                    onClick={() => setBillingInterval(option)}
+                    className={interval === option ? "rounded-full bg-tide px-3 py-1 text-paper" : "rounded-full px-3 py-1 text-muted"}
+                  >
+                    {option === "monthly" ? "Monthly" : "Yearly"}
+                  </button>
+                ))}
+              </div>
+            ) : null}
+          </div>
           <p className="mt-1">
             <span className="font-display text-4xl text-ink">${bill.amount}</span>
-            <span className="ml-2 text-base text-muted">billed monthly</span>
+            <span className="ml-2 text-base text-muted">billed {interval}</span>
           </p>
           <p className="mt-2 text-base text-muted">{bill.detail}</p>
+          {hint ? <p className="mt-2 text-sm text-muted">{hint}</p> : null}
           {bill.amount > 0 ? (
             <button
               type="button"
@@ -229,7 +268,7 @@ function HomeList() {
               {paying ? "Opening Stripe…" : `Pay $${bill.amount} with card`}
             </button>
           ) : (
-            <p className="mt-3 text-base text-muted">Nothing due. Personal is free, and the first Professional boat is free.</p>
+            <p className="mt-3 text-base text-muted">Nothing due. Free accounts never need a card, and linked professionals are covered by their Broker.</p>
           )}
         </div>
       ) : null}
@@ -253,12 +292,8 @@ function HomeList() {
 
       <div className="mt-6">
         <Stack>
-          {full ? (
-            <p className="text-lg text-muted">This Personal account already has its one free boat. Open it below to change it.</p>
-          ) : (
-            <Button onClick={start}>Start a boat</Button>
-          )}
-          {nextCosts ? <p className="text-base text-muted">The next boat is $5.</p> : null}
+          {full && plan ? <UpgradePrompt plan={plan} /> : <Button onClick={start}>Start a boat</Button>}
+          {nextCosts ? <p className="text-base text-muted">The next boat is {boatPrice}.</p> : null}
           {full ? null : (
             <Button tone="quiet" onClick={() => fileRef.current?.click()}>
               Bring in a saved boat
@@ -313,7 +348,7 @@ function HomeList() {
                         void navigate({ to: "/boats/$boatId", params: { boatId: boat.id }, search: { view: "walk" } });
                       }}
                     >
-                      Start a boat for them — $5 on this bill
+                      Start a boat for them — {boatPrice} on this bill
                     </Button>
                   </div>
                 ) : null}
@@ -359,8 +394,9 @@ function HomeList() {
               <button
                 key={item.id}
                 type="button"
+                disabled={boats.length > BOAT_CAP[item.id]}
                 onClick={() => void switchPlan(item.id)}
-                className="rounded-2xl border border-line bg-card p-4 text-left"
+                className="rounded-2xl border border-line bg-card p-4 text-left disabled:opacity-50"
               >
                 <span className="font-semibold text-ink">{item.title}</span>
                 <span className="mt-1 block text-base text-muted">
