@@ -3,11 +3,11 @@ import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, TextareaHTML
 import { cn } from "@/lib/cn";
 
 const tones = cva(
-  "inline-flex min-h-14 w-full items-center justify-center gap-2 rounded-2xl px-5 text-lg font-semibold transition-colors disabled:opacity-50",
+  "inline-flex min-h-14 w-full items-center justify-center gap-2 rounded-full px-5 text-lg font-semibold transition-colors disabled:opacity-50",
   {
     variants: {
       tone: {
-        primary: "bg-tide text-paper hover:bg-tide-deep",
+        primary: "bg-accent text-ink hover:bg-tide hover:text-paper",
         quiet: "border border-line bg-card text-ink hover:bg-paper-deep",
         brass: "border border-brass bg-card text-ink hover:bg-paper-deep",
       },
@@ -79,7 +79,7 @@ export function Progress({ value, label }: { value: number; label: string }) {
     <div className="no-print mb-6">
       <p className="mb-2 text-sm font-semibold text-tide">{label}</p>
       <div className="h-1.5 overflow-hidden rounded-full bg-paper-deep" role="progressbar" aria-valuenow={value} aria-valuemin={0} aria-valuemax={100} aria-label={label}>
-        <div className="h-full bg-tide" style={{ width: `${value}%` }} />
+        <div className="h-full bg-accent" style={{ width: `${value}%` }} />
       </div>
     </div>
   );

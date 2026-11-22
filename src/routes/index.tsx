@@ -225,7 +225,10 @@ function HomeList() {
   return (
     <Screen>
       <div className="flex items-start justify-between gap-3">
-        <p className="text-sm font-semibold text-tide">Yacht Pad{plan ? ` · ${planTitle(plan)}` : ""}</p>
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="text-sm font-semibold text-tide">Yacht Pad</p>
+          {plan ? <StatusPill label={planTitle(plan)} /> : null}
+        </div>
         <UserButton />
       </div>
       <h1 className="mt-2 font-display text-4xl leading-tight text-ink">{headline}</h1>
@@ -244,7 +247,7 @@ function HomeList() {
                     type="button"
                     aria-pressed={interval === option}
                     onClick={() => setBillingInterval(option)}
-                    className={interval === option ? "rounded-full bg-tide px-3 py-1 text-paper" : "rounded-full px-3 py-1 text-muted"}
+                    className={interval === option ? "rounded-full bg-accent px-3 py-1 text-ink" : "rounded-full px-3 py-1 text-muted"}
                   >
                     {option === "monthly" ? "Monthly" : "Yearly"}
                   </button>
@@ -263,7 +266,7 @@ function HomeList() {
               type="button"
               onClick={() => void pay()}
               disabled={paying}
-              className="mt-4 flex min-h-12 w-full items-center justify-center rounded-2xl bg-tide text-lg font-semibold text-paper hover:bg-tide-deep disabled:opacity-50"
+              className="mt-4 flex min-h-12 w-full items-center justify-center rounded-full bg-accent text-lg font-semibold text-ink hover:bg-tide hover:text-paper disabled:opacity-50"
             >
               {paying ? "Opening Stripe…" : `Pay $${bill.amount} with card`}
             </button>
@@ -414,14 +417,22 @@ function HomeList() {
   );
 }
 
+function StatusPill({ label }: { label: string }) {
+  return <span className="inline-flex items-center rounded-full bg-paper-deep px-3 py-1 text-xs font-semibold text-ink">{label}</span>;
+}
+
+function boatSpecLine(boat: Boat) {
+  return [boat.year, boat.make, boat.length, boat.location].filter(Boolean).join(" · ");
+}
+
 function BoatCards({ title, boats, empty }: { title: string; boats: Boat[]; empty: string }) {
   return (
     <section className="mt-10">
       <h2 className="font-display text-2xl text-ink">{title}</h2>
       {boats.length === 0 ? <p className="mt-3 text-lg text-muted">{empty}</p> : null}
-      <ul className="mt-4 grid gap-3">
+      <ul className="mt-4 grid gap-3 sm:grid-cols-2">
         {boats.map((boat) => (
-          <li key={boat.id} className="rounded-2xl border border-line bg-card p-4">
+          <li key={boat.id} className="overflow-hidden rounded-2xl border border-line bg-card">
             <BoatLinks boat={boat} />
           </li>
         ))}
@@ -435,33 +446,43 @@ function BoatLinks({ boat }: { boat: Boat }) {
   const current = steps.find((step) => step.id === boat.cursor) ?? steps[0];
   const index = Math.max(0, steps.findIndex((step) => step.id === current.id));
   const progress = Math.round((index / Math.max(1, steps.length - 1)) * 100);
+  const ready = current.id === "done";
+  const status = ready ? "Profile ready" : `Next: ${chapterLabel(current.chapter)}`;
+  const specs = boatSpecLine(boat);
   return (
     <>
-      <p className="font-display text-2xl text-ink">{boatTitle(boat)}</p>
-      <p className="mt-1 text-base text-muted">
-        {boat.owner.name ? `${boat.owner.name} · ` : ""}
-        {current.id === "done" ? "Profile ready" : `Next: ${chapterLabel(current.chapter)}`}
-      </p>
-      <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-paper-deep">
-        <div className="h-full bg-tide" style={{ width: `${progress}%` }} />
+      <div className="flex h-36 items-end bg-ink px-4 py-3" aria-hidden="true">
+        <p className="font-display text-xl text-paper">{boatTitle(boat)}</p>
       </div>
-      <div className="mt-4 grid grid-cols-2 gap-3">
-        <Link
-          to="/boats/$boatId"
-          params={{ boatId: boat.id }}
-          search={{ view: "walk" }}
-          className="inline-flex min-h-12 items-center justify-center rounded-2xl bg-tide px-3 font-semibold text-paper"
-        >
-          Continue
-        </Link>
-        <Link
-          to="/boats/$boatId"
-          params={{ boatId: boat.id }}
-          search={{ view: "file" }}
-          className="inline-flex min-h-12 items-center justify-center rounded-2xl border border-line bg-paper px-3 font-semibold text-ink"
-        >
-          Profile
-        </Link>
+      <div className="p-4">
+        <div className="flex flex-wrap items-center gap-2">
+          <StatusPill label={status} />
+          {boat.practice ? <StatusPill label="Practice" /> : null}
+        </div>
+        <p className="mt-3 font-display text-2xl text-ink">{boatTitle(boat)}</p>
+        {specs ? <p className="mt-1 text-base text-muted">{specs}</p> : null}
+        {boat.owner.name ? <p className="mt-1 text-base text-muted">{boat.owner.name}</p> : null}
+        <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-paper-deep">
+          <div className="h-full bg-accent" style={{ width: `${progress}%` }} />
+        </div>
+        <div className="mt-4 grid grid-cols-2 gap-3">
+          <Link
+            to="/boats/$boatId"
+            params={{ boatId: boat.id }}
+            search={{ view: "walk" }}
+            className="inline-flex min-h-12 items-center justify-center rounded-full bg-accent px-3 font-semibold text-ink hover:bg-tide hover:text-paper"
+          >
+            Continue
+          </Link>
+          <Link
+            to="/boats/$boatId"
+            params={{ boatId: boat.id }}
+            search={{ view: "file" }}
+            className="inline-flex min-h-12 items-center justify-center rounded-full border border-line bg-card px-3 font-semibold text-ink hover:bg-paper-deep"
+          >
+            Profile
+          </Link>
+        </div>
       </div>
     </>
   );

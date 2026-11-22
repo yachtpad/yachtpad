@@ -24,10 +24,10 @@ export function Marketing() {
           Yacht Pad is an everyday checklist for owners, captains, and brokers. Keep the serial numbers, papers, safety gear, and sea-trial notes in one profile you can export.
         </p>
         <div className="mt-8 flex flex-wrap gap-3">
-          <Link to="/login" className="inline-flex min-h-14 items-center rounded-2xl bg-tide px-6 text-lg font-semibold text-paper hover:bg-tide-deep">
+          <Link to="/login" className="inline-flex min-h-14 items-center rounded-full bg-accent px-6 text-lg font-semibold text-ink hover:bg-tide hover:text-paper">
             Open the app
           </Link>
-          <a href="#how" className="inline-flex min-h-14 items-center rounded-2xl border border-line bg-card px-6 text-lg font-semibold text-ink hover:bg-paper-deep">
+          <a href="#how" className="inline-flex min-h-14 items-center rounded-full border border-line bg-card px-6 text-lg font-semibold text-ink hover:bg-paper-deep">
             See the walkthrough
           </a>
         </div>
@@ -53,9 +53,19 @@ export function Marketing() {
         <h2 className="font-display text-3xl text-ink">Accounts</h2>
         <div className="mt-6 grid gap-3 sm:grid-cols-3">
           {PLANS.map((item) => (
-            <div key={item.id} className="rounded-2xl border border-line bg-card p-5">
+            <div
+              key={item.id}
+              className={
+                item.id === "professional"
+                  ? "rounded-2xl border border-accent bg-card p-5"
+                  : "rounded-2xl border border-line bg-card p-5"
+              }
+            >
+              {item.id === "professional" ? (
+                <p className="mb-3 inline-flex rounded-full bg-paper-deep px-3 py-1 text-xs font-semibold text-ink">Recommended</p>
+              ) : null}
               <h3 className="font-display text-2xl text-ink">{item.title}</h3>
-              <p className="mt-1 text-sm font-semibold text-tide">{item.price}</p>
+              <p className="mt-2 font-display text-2xl text-ink">{item.price}</p>
               <p className="mt-2 text-base text-muted">{item.say}</p>
             </div>
           ))}
