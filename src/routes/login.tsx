@@ -23,7 +23,7 @@ function Login() {
 }
 
 function LoginForm() {
-  const [creating, setCreating] = useState(true);
+  const [creating, setCreating] = useState(false);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -109,7 +109,7 @@ function LoginForm() {
               setError("");
             }}
           >
-            {creating ? "I already have an account" : "New here? Create an account"}
+            {creating ? "I already have an account" : "New to Yacht Pad? Create your account"}
           </button>
         </Stack>
       </form>
