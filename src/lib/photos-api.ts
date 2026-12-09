@@ -1,9 +1,9 @@
 import { createServerFn } from "@tanstack/react-start";
 import { put } from "@vercel/blob";
-import { authMiddleware } from "@/lib/auth/middleware";
+import { paidAccessMiddleware } from "@/lib/auth/paid-middleware";
 
 export const uploadPhoto = createServerFn({ method: "POST" })
-  .middleware([authMiddleware])
+  .middleware([paidAccessMiddleware])
   .validator((input: { id: string; dataUrl: string }) => {
     if (!input?.id || typeof input.dataUrl !== "string" || !input.dataUrl.startsWith("data:image/")) {
       throw new Error("Missing photo");

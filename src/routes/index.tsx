@@ -4,6 +4,7 @@ import { DeleteAccount } from "@/components/delete-account";
 import { BrandKicker } from "@/components/home-link";
 import { LegalLinks, RightsLine } from "@/components/legal-links";
 import { Marketing } from "@/components/marketing";
+import { PayScreen } from "@/components/pay-screen";
 import { Button, Field, Screen, Stack } from "@/components/ui";
 import { UpgradePrompt } from "@/components/upgrade-prompt";
 import { UserButton } from "@/lib/auth/gates";
@@ -31,6 +32,7 @@ function Home() {
 function HomeGate() {
   const ready = useBoatsReady();
   const plan = useBroker((state) => state.plan);
+  const access = useBroker((state) => state.access);
   if (!ready) {
     return (
       <Screen>
@@ -38,6 +40,7 @@ function HomeGate() {
       </Screen>
     );
   }
+  if (access.blocked) return <PayScreen access={access} />;
   if (!plan) return <PlanPicker />;
   return <HomeList />;
 }

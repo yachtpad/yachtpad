@@ -247,8 +247,8 @@ export const startCheckout = createServerFn({ method: "POST" })
       throw new Error("Nothing to pay. Your linked Broker covers your boats.");
     }
     if (live) return moveSubscription(live, bill.plan, bill.interval, bill.paidBoats);
-    if (bill.amount <= 0 || bill.paidBoats <= 0) throw new Error("Nothing to pay yet. Add a boat first.");
-    return openCheckout(context.userId, bill.plan, bill.interval, bill.paidBoats);
+    // A Broker with no boats yet still has to pay to open the app, so the minimum is one boat.
+    return openCheckout(context.userId, bill.plan, bill.interval, Math.max(1, bill.paidBoats));
   });
 
 async function writePlan(userId: string, plan: PlanId) {
@@ -312,6 +312,31 @@ export const changePlan = createServerFn({ method: "POST" })
     }
     if (data.plan !== "brokerage") await sql`delete from desk_links where brokerage_id = ${userId}`;
     return result;
+  });
+
+/**
+ * Where a blocked user goes to fix a payment that did not go through: the open invoice's hosted page
+ * (pay it, or change the card), or Stripe's billing page when no invoice is open. Never opens a second
+ * subscription, so a pending first payment cannot turn into two charges.
+ */
+export const fixPayment = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const sql = await getSql();
+    const rows = await sql<{ stripe_customer_id: string; stripe_subscription_id: string | null }>`
+      select stripe_customer_id, stripe_subscription_id from billing_subscriptions where user_id = ${context.userId}
+    `;
+    const row = rows[0];
+    if (!row) throw new Error("No payment on file yet. Use Pay with card.");
+    if (row.stripe_subscription_id) {
+      const sub = await stripe().subscriptions.retrieve(row.stripe_subscription_id, { expand: ["latest_invoice"] });
+      const invoice = sub.latest_invoice;
+      if (invoice && typeof invoice !== "string" && invoice.status === "open" && invoice.hosted_invoice_url) {
+        return { url: invoice.hosted_invoice_url };
+      }
+    }
+    const session = await stripe().billingPortal.sessions.create({ customer: row.stripe_customer_id, return_url: `${origin()}/` });
+    return { url: session.url };
   });
 
 /** Stripe's hosted billing page: card, invoices, and cancel. */

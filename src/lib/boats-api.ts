@@ -1,5 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { authMiddleware } from "@/lib/auth/middleware";
+import { paidAccessMiddleware } from "@/lib/auth/paid-middleware";
 import { getSql } from "@/lib/db";
 import { cancelSubscriptionForDeletedAccount, syncBoatBilling, syncSubscriptionQuantity } from "@/lib/pay-api";
 import { canAddBoat, capMessage } from "@/lib/plans";
@@ -31,7 +32,7 @@ export function asBoat(value: unknown): Boat | null {
 }
 
 export const listBoats = createServerFn({ method: "GET" })
-  .middleware([authMiddleware])
+  .middleware([paidAccessMiddleware])
   .handler(async ({ context }) => {
     const sql = await getSql();
     const rows = await sql<{ data: string }>`
@@ -50,7 +51,7 @@ export const listBoats = createServerFn({ method: "GET" })
   });
 
 export const saveBoat = createServerFn({ method: "POST" })
-  .middleware([authMiddleware])
+  .middleware([paidAccessMiddleware])
   .validator((input: Boat) => {
     const boat = asBoat(input);
     if (!boat) throw new Error("That boat profile is not valid.");
@@ -86,7 +87,7 @@ export const saveBoat = createServerFn({ method: "POST" })
   });
 
 export const deleteBoat = createServerFn({ method: "POST" })
-  .middleware([authMiddleware])
+  .middleware([paidAccessMiddleware])
   .validator((input: { id: string }) => {
     if (!input || typeof input.id !== "string" || input.id.length < 1 || input.id.length > 80) {
       throw new Error("Missing boat.");
@@ -101,7 +102,7 @@ export const deleteBoat = createServerFn({ method: "POST" })
   });
 
 export const saveDeskBoat = createServerFn({ method: "POST" })
-  .middleware([authMiddleware])
+  .middleware([paidAccessMiddleware])
   .validator((input: { professionalId: string; boat: Boat }) => {
     const boat = asBoat(input?.boat);
     if (!boat) throw new Error("That boat profile is not valid.");
@@ -135,7 +136,7 @@ export const saveDeskBoat = createServerFn({ method: "POST" })
   });
 
 export const deleteDeskBoat = createServerFn({ method: "POST" })
-  .middleware([authMiddleware])
+  .middleware([paidAccessMiddleware])
   .validator((input: { professionalId: string; id: string }) => {
     if (!input?.professionalId || !input.id || input.id.length > 80) throw new Error("Missing boat.");
     return input;

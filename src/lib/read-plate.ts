@@ -1,5 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
-import { authMiddleware } from "@/lib/auth/middleware";
+import { paidAccessMiddleware } from "@/lib/auth/paid-middleware";
 
 export type PlateRead = {
   group: "engine" | "generator" | "electronics" | "electrical" | "other";
@@ -61,7 +61,7 @@ export const readPlate = createServerFn({ method: "POST" })
     }
     return input;
   })
-  .middleware([authMiddleware])
+  .middleware([paidAccessMiddleware])
   .handler(async ({ data }): Promise<ReadResult> => {
     const apiKey = process.env.XAI_API_KEY;
     if (!apiKey) {

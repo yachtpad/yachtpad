@@ -212,6 +212,12 @@ function invoiceSubscription(invoice: Stripe.Invoice) {
   return idOf(loose.parent?.subscription_details?.subscription ?? loose.subscription ?? null);
 }
 
+/**
+ * invoice.paid unlocks the account; invoice.payment_failed locks it. Both are ignored when a newer event
+ * was already applied (Stripe does not deliver in order), and a subscription that ended stays ended.
+ * A failed FIRST payment leaves the status at 'incomplete' (still blocked); only a live subscription
+ * moves to 'past_due'.
+ */
 async function invoiceStatus(invoice: Stripe.Invoice, status: "active" | "past_due", created: number) {
   const subscriptionId = invoiceSubscription(invoice);
   if (!subscriptionId) return;
@@ -221,12 +227,12 @@ async function invoiceStatus(invoice: Stripe.Invoice, status: "active" | "past_d
     await sql`
       update billing_subscriptions set status = 'active', paid_through = coalesce(${paidThrough}, paid_through),
         last_event_at = greatest(last_event_at, ${created}), updated_at = now()
-      where stripe_subscription_id = ${subscriptionId} and status <> 'canceled'
+      where stripe_subscription_id = ${subscriptionId} and status not in ('canceled', 'incomplete_expired') and last_event_at <= ${created}
     `;
     return;
   }
   await sql`
     update billing_subscriptions set status = 'past_due', last_event_at = greatest(last_event_at, ${created}), updated_at = now()
-    where stripe_subscription_id = ${subscriptionId} and status <> 'canceled'
+    where stripe_subscription_id = ${subscriptionId} and status in ('active', 'trialing', 'past_due') and last_event_at <= ${created}
   `;
 }

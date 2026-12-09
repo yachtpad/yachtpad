@@ -1,5 +1,6 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { FileView } from "@/components/file-view";
+import { PayScreen } from "@/components/pay-screen";
 import { RequireAccount } from "@/components/require-account";
 import { Screen } from "@/components/ui";
 import { Wizard } from "@/components/wizard";
@@ -25,6 +26,7 @@ function BoatScreen() {
   const { view } = Route.useSearch();
   const navigate = useNavigate();
   const ready = useBoatsReady();
+  const access = useBroker((state) => state.access);
   const own = useBroker((state) => state.boats.find((item) => item.id === boatId));
   const deskBoat = useBroker((state) => state.desk.flatMap((seat) => seat.boats).find((item) => item.id === boatId));
   const boat = own ?? deskBoat;
@@ -42,6 +44,8 @@ function BoatScreen() {
       </Screen>
     );
   }
+
+  if (access.blocked) return <PayScreen access={access} />;
 
   if (!boat) {
     return (

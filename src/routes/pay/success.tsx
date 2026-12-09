@@ -10,7 +10,7 @@ function Paid() {
     <SitePage>
       <h1 className="font-display text-4xl text-ink">Payment received</h1>
       <p className="mt-4 max-w-xl text-lg text-muted">
-        The card went through. Your boats stay on the account. If your plan or boat count changes later, use the same Pay button to update it.
+        The card went through. Your boats open as soon as Stripe confirms it, which usually takes a few seconds. If your plan or boat count changes later, use the same Pay button to update it.
       </p>
       <p className="mt-6">
         <Link to="/" className="font-semibold text-tide">

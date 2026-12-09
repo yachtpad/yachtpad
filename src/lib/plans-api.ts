@@ -1,10 +1,12 @@
 import { createServerFn } from "@tanstack/react-start";
 import { authMiddleware } from "@/lib/auth/middleware";
+import { paidAccessMiddleware } from "@/lib/auth/paid-middleware";
 import { getSql } from "@/lib/db";
 import { asBoat } from "@/lib/boats-api";
 import { coverLinkedProfessional, hasLiveSubscription, syncSubscriptionQuantity } from "@/lib/pay-api";
 import { isPlanId, type PlanId } from "@/lib/plans";
 import type { Boat } from "@/lib/types";
+import type { AccessView } from "@/lib/access";
 
 export type DeskInvite = { id: string; name: string; email: string };
 
@@ -19,6 +21,8 @@ export type DeskSeat = {
 
 export type AccountView = {
   plan: PlanId | null;
+  /** Paywall state. When blocked, invites and desk come back empty: no boat data leaves the server. */
+  access: AccessView;
   invites: DeskInvite[];
   desk: DeskSeat[];
 };
@@ -42,6 +46,11 @@ export const getAccount = createServerFn({ method: "GET" })
     const sql = await getSql();
     const plans = await sql<{ plan: string }>`select plan from account_plans where user_id = ${context.userId}`;
     const plan = isPlanId(plans[0]?.plan) ? plans[0].plan : null;
+
+    // Account state stays readable while blocked (the pay screen needs it), but never the desk's boats.
+    const { accessFor } = await import("@/lib/access.server");
+    const access = await accessFor(context.userId);
+    if (access.blocked) return { plan, access, invites: [], desk: [] };
 
     const incoming = await sql<{ id: string; name: string; email: string }>`
       select desk_links.id, "user".name, "user".email
@@ -76,7 +85,7 @@ export const getAccount = createServerFn({ method: "GET" })
       });
     }
 
-    return { plan, invites: incoming, desk };
+    return { plan, access, invites: incoming, desk };
   });
 
 export const setPlan = createServerFn({ method: "POST" })
@@ -110,7 +119,7 @@ export const setPlan = createServerFn({ method: "POST" })
   });
 
 export const inviteProfessional = createServerFn({ method: "POST" })
-  .middleware([authMiddleware])
+  .middleware([paidAccessMiddleware])
   .validator((input: { email: string }) => {
     const email = input?.email?.trim().toLowerCase() ?? "";
     if (!email.includes("@") || email.length > 200) throw new Error("Use the professional's email.");
@@ -147,7 +156,7 @@ export const inviteProfessional = createServerFn({ method: "POST" })
   });
 
 export const answerInvite = createServerFn({ method: "POST" })
-  .middleware([authMiddleware])
+  .middleware([paidAccessMiddleware])
   .validator((input: { id: string; accept: boolean }) => {
     if (!input || typeof input.id !== "string" || input.id.length < 8) throw new Error("Missing link.");
     return { id: input.id, accept: input.accept === true };
