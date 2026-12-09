@@ -288,7 +288,7 @@ function HomeList() {
   }
 
   const headline =
-    plan === "personal" ? "A full profile for your boat." : plan === "brokerage" ? "A full profile for the desk." : "A full profile for every boat.";
+    plan === "personal" ? "A full profile for your boat." : plan === "brokerage" ? "A library for all your boats' profiles." : "A full profile for every boat.";
 
   return (
     <Screen>

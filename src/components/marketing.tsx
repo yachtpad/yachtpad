@@ -17,7 +17,7 @@ export function Marketing() {
   return (
     <SitePage>
       <section className="max-w-3xl">
-        <HomeLink className="text-sm font-semibold text-tide">Yacht Pad LLC</HomeLink>
+        <HomeLink className="text-sm font-semibold text-tide">Yacht Pad</HomeLink>
         <h1 className="mt-2 font-display text-5xl leading-tight text-ink sm:text-6xl">
           Your boat's file, ready when you need it.
         </h1>
