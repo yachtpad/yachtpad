@@ -5,7 +5,7 @@ import { payScreenCopy, type AccessView } from "@/lib/access";
 import { UserButton } from "@/lib/auth/gates";
 import { changePlan, fixPayment, getBill, startCheckout, type ChangeResult } from "@/lib/pay-api";
 import { unlinkDesk } from "@/lib/plans-api";
-import { PRICES, intervalWord, planTitle, type BillingInterval } from "@/lib/plans";
+import { PRICES, intervalWord, planTitle, type BillingInterval, type PaidPlanId } from "@/lib/plans";
 import { refreshAccess, useBroker } from "@/lib/store";
 
 const FIX_REASONS = ["incomplete", "past_due", "unpaid", "paused", "inactive"];
@@ -26,6 +26,10 @@ export function PayScreen({ access }: { access: AccessView }) {
   const lock = useRef(false);
   const fixing = FIX_REASONS.includes(reason);
   const paidPlan = plan && plan !== "personal" ? plan : null;
+  // The other paid plan, offered next to Switch to Free so users can move between Professional and Broker.
+  // Not while a payment needs fixing (a new Checkout could start a second subscription) or on a Broker-covered desk.
+  const otherPaid: PaidPlanId | null =
+    paidPlan && !fixing && reason !== "broker_lapsed" ? (paidPlan === "professional" ? "brokerage" : "professional") : null;
 
   // Pick up the payment as soon as Stripe confirms it, without a reload.
   useEffect(() => {
@@ -163,21 +167,52 @@ export function PayScreen({ access }: { access: AccessView }) {
 
       {error ? <p className="mt-4 text-base text-brass">{error}</p> : null}
 
-      {access.canFallBackToFree ? (
+      {otherPaid || access.canFallBackToFree ? (
         <div className="mt-6">
-          <p className="text-base text-muted">Not ready to pay? Free covers one boat and costs nothing.</p>
-          <TextButton
-            disabled={busy}
-            onClick={() =>
-              void run(async () => {
-                await changePlan({ data: { plan: "personal" } });
-                setPlanLocal("personal");
-                await refreshAccess();
-              })
-            }
-          >
-            Switch to Free
-          </TextButton>
+          <p className="text-base text-muted">
+            {access.canFallBackToFree ? "Not ready to pay? Free covers one boat and costs nothing." : "Want a different plan?"}
+          </p>
+          <div className="flex flex-wrap items-center gap-x-3">
+            {otherPaid ? (
+              <>
+                <TextButton
+                  disabled={busy}
+                  onClick={() =>
+                    void run(async () => {
+                      // Same path as the Home upgrade: save the plan, then Stripe Checkout for that plan.
+                      const changed = await changePlan({ data: { plan: otherPaid, interval } });
+                      setPlanLocal(otherPaid);
+                      const next = changed.kind === "saved" ? await startCheckout({ data: { interval } }) : changed;
+                      go(next);
+                      const leaving = !("kind" in next) || next.kind === "checkout";
+                      if (!leaving) await refreshAccess();
+                    })
+                  }
+                >
+                  Switch to {planTitle(otherPaid)}
+                </TextButton>
+                {access.canFallBackToFree ? (
+                  <span aria-hidden="true" className="text-muted">
+                    ·
+                  </span>
+                ) : null}
+              </>
+            ) : null}
+            {access.canFallBackToFree ? (
+              <TextButton
+                disabled={busy}
+                onClick={() =>
+                  void run(async () => {
+                    await changePlan({ data: { plan: "personal" } });
+                    setPlanLocal("personal");
+                    await refreshAccess();
+                  })
+                }
+              >
+                Switch to Free
+              </TextButton>
+            ) : null}
+          </div>
         </div>
       ) : null}
 
