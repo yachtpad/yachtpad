@@ -1,4 +1,5 @@
 import { Link } from "@tanstack/react-router";
+import { HomeLink } from "@/components/home-link";
 import { SitePage } from "@/components/site";
 import { PLANS } from "@/lib/plans";
 
@@ -16,7 +17,7 @@ export function Marketing() {
   return (
     <SitePage>
       <section className="max-w-3xl">
-        <p className="text-sm font-semibold text-tide">Yacht Pad LLC</p>
+        <HomeLink className="text-sm font-semibold text-tide">Yacht Pad LLC</HomeLink>
         <h1 className="mt-2 font-display text-5xl leading-tight text-ink sm:text-6xl">
           Your boat's file, ready when you need it.
         </h1>

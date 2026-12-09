@@ -1,5 +1,6 @@
 import { createFileRoute, Navigate } from "@tanstack/react-router";
 import { useState } from "react";
+import { BrandKicker } from "@/components/home-link";
 import { LegalLinks, RightsLine } from "@/components/legal-links";
 import { Button, Field, Screen, Stack } from "@/components/ui";
 import { authClient, GROK_PROVIDERS, signIn } from "@/lib/auth/client";
@@ -61,7 +62,7 @@ function LoginForm() {
 
   return (
     <Screen>
-      <p className="text-sm font-semibold text-tide">Yacht Pad</p>
+      <BrandKicker />
       <h1 className="mt-2 font-display text-4xl leading-tight text-ink">
         {creating ? "Create your account" : "Sign in"}
       </h1>

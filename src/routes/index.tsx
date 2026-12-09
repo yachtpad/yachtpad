@@ -1,6 +1,7 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { DeleteAccount } from "@/components/delete-account";
+import { BrandKicker } from "@/components/home-link";
 import { LegalLinks, RightsLine } from "@/components/legal-links";
 import { Marketing } from "@/components/marketing";
 import { Button, Field, Screen, Stack } from "@/components/ui";
@@ -63,7 +64,7 @@ function PlanPicker() {
   return (
     <Screen>
       <div className="flex items-start justify-between gap-3">
-        <p className="text-sm font-semibold text-tide">Yacht Pad</p>
+        <BrandKicker />
         <UserButton />
       </div>
       <h1 className="mt-2 font-display text-4xl leading-tight text-ink">Which account is this?</h1>
@@ -94,6 +95,8 @@ function PlanPicker() {
         </p>
       ) : null}
       {error ? <p className="mt-4 text-base text-brass">{error}</p> : null}
+      <LegalLinks />
+      <RightsLine />
     </Screen>
   );
 }
@@ -288,7 +291,7 @@ function HomeList() {
     <Screen>
       <div className="flex items-start justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
-          <p className="text-sm font-semibold text-tide">Yacht Pad</p>
+          <BrandKicker />
           {plan ? <StatusPill label={planTitle(plan)} /> : null}
         </div>
         <UserButton />

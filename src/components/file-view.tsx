@@ -4,6 +4,7 @@ import { DOCK, DOCS, OUTSIDE, SAFETY, TRIAL } from "@/lib/catalog";
 import { boatFilename, toCsv, toJson } from "@/lib/export";
 import { loadPhoto } from "@/lib/photos";
 import { boatTitle, driveLabel, formatAddress, helmLabel, type Boat, type DocItem, type Gear, type MarkItem } from "@/lib/types";
+import { BrandKicker } from "@/components/home-link";
 import { Button, Stack, TextButton } from "@/components/ui";
 
 function download(name: string, content: string, type: string) {
@@ -152,7 +153,7 @@ export function FileView({
   return (
     <article>
       <header className="mb-8">
-        <p className="text-sm font-semibold text-tide">Yacht Pad</p>
+        <BrandKicker />
         <h1 className="mt-2 font-display text-4xl text-ink">{boatTitle(boat)}</h1>
         <p className="mt-2 text-lg text-muted">{boat.location || "Location not filled in"}</p>
         {boat.practice ? <p className="mt-2 text-sm font-semibold text-brass">Practice boat. You can delete it.</p> : null}

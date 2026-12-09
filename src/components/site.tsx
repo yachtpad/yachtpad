@@ -1,13 +1,12 @@
 import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
+import { HomeLink } from "@/components/home-link";
 
 export function SiteHeader() {
   return (
     <header className="border-b border-line-on-ink bg-ink">
       <div className="mx-auto flex max-w-5xl items-center justify-between px-5 py-4">
-        <Link to="/" className="font-display text-2xl text-paper">
-          Yacht Pad
-        </Link>
+        <HomeLink ink className="font-display text-2xl text-paper" />
         <nav className="flex items-center gap-5 text-sm font-semibold">
           <Link to="/privacy" className="text-muted-on-ink hover:text-accent">
             Privacy
@@ -32,7 +31,7 @@ export function SiteFooter() {
     <footer className="border-t border-line-on-ink bg-ink">
       <div className="mx-auto max-w-5xl px-5 py-8 text-sm text-muted-on-ink">
         <div className="flex flex-wrap items-center justify-between gap-4">
-          <p className="font-display text-lg text-paper">Yacht Pad</p>
+          <HomeLink ink className="font-display text-lg text-paper" />
           <nav className="flex gap-4 font-semibold">
             <Link to="/privacy" className="hover:text-accent">
               Privacy
