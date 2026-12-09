@@ -89,23 +89,6 @@ export function Marketing() {
         </ul>
       </section>
 
-      <section className="mt-16">
-        <h2 className="font-display text-3xl text-ink">Contact</h2>
-        <p className="mt-3 text-lg text-muted">
-          Yacht Pad LLC publishes this app. For help or questions, email{" "}
-          <a className="font-semibold text-tide" href="mailto:support@getyachtpad.com">support@getyachtpad.com</a>.
-        </p>
-        <p className="mt-3 text-lg text-muted">
-          Phone: <a className="font-semibold text-tide" href="tel:+18669224869">(866) 922-4869</a>
-        </p>
-        <address className="mt-3 text-lg not-italic text-muted">
-          c/o United States Corporation Agents, Inc.
-          <br />
-          10601 Clarence Dr, Suite 250
-          <br />
-          Frisco, TX 75033
-        </address>
-      </section>
     </SitePage>
   );
 }
