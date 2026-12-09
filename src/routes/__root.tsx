@@ -13,7 +13,7 @@ export const Route = createRootRoute({
       { title: APP_NAME },
       { name: "theme-color", content: "#1A2330" },
       { name: "apple-mobile-web-app-title", content: "Yacht Pad" },
-      { name: "description", content: "Yacht Pad is a checklist app for yacht brokers and owners. Walk a boat from the first look through the sea trial and keep each profile on your account." },
+      { name: "description", content: "Keep the serial numbers, papers, safety gear, and sea-trial notes in one profile, and export it the moment a buyer, surveyor, or insurer asks." },
     ],
     links: [
       { rel: "icon", type: "image/svg+xml", href: "/favicon.svg" },

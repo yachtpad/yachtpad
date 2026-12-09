@@ -23,6 +23,9 @@ export function Marketing() {
         <p className="mt-5 text-xl text-pretty text-muted">
           Yacht Pad is an everyday checklist for owners, captains, and brokers. Keep the serial numbers, papers, safety gear, and sea-trial notes in one profile you can export.
         </p>
+        <p className="mt-4 font-display text-xl text-ink">
+          Serials, papers, safety gear, sea trials. One export.
+        </p>
         <div className="mt-8 flex flex-wrap gap-3">
           <Link to="/login" className="inline-flex min-h-14 items-center rounded-full bg-accent px-6 text-lg font-semibold text-ink hover:bg-tide hover:text-paper">
             Open the app
