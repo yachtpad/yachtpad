@@ -215,7 +215,7 @@ export function stepsFor(boat: Boat): Step[] {
     id: "papers-intro",
     chapter: "papers",
     title: "Papers",
-    say: "Titles, the hull number, warranty, and service records. One paper at a time.",
+    say: "Start with the hull number. Add the rest at the dock.",
     start: "Papers",
   });
   for (const doc of DOCS) {
